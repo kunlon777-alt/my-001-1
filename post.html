@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧隨機排座系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 html2pdf.js 用於產生 PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        @media print {
+            .no-print { display: none; }
+        }
+        .seat-grid {
+            display: grid;
+            gap: 10px;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        }
+        .seat {
+            aspect-ratio: 1 / 1;
+            transition: all 0.2s;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans">
+
+    <div class="max-w-5xl mx-auto p-4 md:p-8">
+        <header class="mb-8 text-center no-print">
+            <h1 class="text-3xl font-bold text-indigo-700">智慧隨機排座系統</h1>
+            <p class="text-gray-600">自定義限制條件、批次匯入學生、一鍵導出 PDF</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- 左側設定區 -->
+            <div class="lg:col-span-1 space-y-6 no-print">
+                
+                <!-- 學生匯入區 -->
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center">
+                        <span class="mr-2">👥</span> 學生名單匯入
+                    </h2>
+                    <p class="text-sm text-gray-500 mb-2">請貼上姓名（空格、逗號或換行分隔）</p>
+                    <textarea id="studentInput" rows="6" class="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="例如：王小明, 李小華, 張大同..."></textarea>
+                    <div class="mt-3 flex gap-2">
+                        <button onclick="importStudents()" class="flex-1 bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700 transition">新增名單</button>
+                        <button onclick="clearStudents()" class="px-3 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50">清空</button>
+                    </div>
+                    <p class="mt-2 text-sm text-gray-600">當前人數：<span id="studentCount" class="font-bold">0</span></p>
+                </div>
+
+                <!-- 教室配置區 -->
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center">
+                        <span class="mr-2">🏫</span> 教室佈局
+                    </h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">列數 (Rows)</label>
+                            <input type="number" id="rows" min="1" max="10" value="5" onchange="generateGrid()" class="w-full p-2 border rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-200">行數 (Cols)</label>
+                            <input type="number" id="cols" min="1" max="10" value="6" onchange="generateGrid()" class="w-full p-2 border rounded-md">
+                        </div>
+                    </div>
+                    
+                    <div class="mt-4">
+                        <label class="flex items-center space-x-2 cursor-pointer">
+                            <input type="checkbox" id="checkerboard" class="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+                            <span class="text-sm font-medium text-gray-700">啟用「梅花座」模式</span>
+                        </label>
+                    </div>
+
+                    <button onclick="shuffleSeats()" class="w-full mt-6 bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 shadow-lg transform active:scale-95 transition">
+                        🔀 開始隨機排座
+                    </button>
+                    
+                    <button onclick="downloadPDF()" class="w-full mt-3 bg-gray-800 text-white py-2 rounded-lg hover:bg-gray-900 transition flex items-center justify-center">
+                        📄 下載 PDF 檔
+                    </button>
+                </div>
+            </div>
+
+            <!-- 右側座次展示區 -->
+            <div class="lg:col-span-2">
+                <div id="captureArea" class="bg-white p-6 rounded-xl shadow-md min-h-[500px]">
+                    <div class="text-center mb-6">
+                        <h2 class="text-2xl font-bold text-gray-800" id="printTitle">教室座位表</h2>
+                        <div class="h-1 w-24 bg-gray-300 mx-auto mt-2"></div>
+                        <p class="text-sm text-gray-400 mt-2">講台方向</p>
+                    </div>
+
+                    <div id="seatingGrid" class="seat-grid">
+                        <!-- 座位由 JS 動態生成 -->
+                    </div>
+
+                    <div class="mt-8 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs text-gray-500 no-print">
+                        <div class="flex items-center"><span class="w-3 h-3 bg-gray-200 border rounded mr-1"></span> 一般</div>
+                        <div class="flex items-center"><span class="w-3 h-3 bg-red-100 border border-red-300 rounded mr-1"></span> 禁用</div>
+                        <div class="flex items-center"><span class="w-3 h-3 bg-blue-50 border border-blue-300 rounded mr-1"></span> 限男</div>
+                        <div class="flex items-center"><span class="w-3 h-3 bg-pink-50 border border-pink-300 rounded mr-1"></span> 限女</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 座位編輯彈窗 (Modal) -->
+    <div id="seatModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
+        <div class="bg-white rounded-xl max-w-sm w-full p-6 shadow-2xl">
+            <h3 class="text-lg font-bold mb-4">設定座位限制</h3>
+            <p id="modalSeatInfo" class="text-sm text-gray-500 mb-4"></p>
+            
+            <div class="space-y-3">
+                <button onclick="setSeatType('normal')" class="w-full text-left p-3 border rounded-lg hover:bg-gray-50 flex justify-between">
+                    <span>✅ 一般座位</span>
+                    <span class="text-gray-400">無限制</span>
+                </button>
+                <button onclick="setSeatType('disabled')" class="w-full text-left p-3 border rounded-lg hover:bg-red-50 text-red-600 flex justify-between border-red-100">
+                    <span>🚫 禁用此位</span>
+                    <span>不安排學生</span>
+                </button>
+                <button onclick="setSeatType('male')" class="w-full text-left p-3 border rounded-lg hover:bg-blue-50 text-blue-600 flex justify-between border-blue-100">
+                    <span>👦 限男同學</span>
+                    <span>僅安排男性</span>
+                </button>
+                <button onclick="setSeatType('female')" class="w-full text-left p-3 border rounded-lg hover:bg-pink-50 text-pink-600 flex justify-between border-pink-100">
+                    <span>👧 限女同學</span>
+                    <span>僅安排女性</span>
+                </button>
+            </div>
+            
+            <button onclick="closeModal()" class="mt-6 w-full py-2 text-gray-500 font-medium">取消</button>
+        </div>
+    </div>
+
+    <script>
+        let students = [];
+        let seatConfig = {}; // 儲存特殊座位設定: { "r1-c1": "disabled" }
+        let currentEditingSeat = null;
+
+        // 初始化
+        window.onload = () => {
+            generateGrid();
+        };
+
+        // 匯入學生
+        function importStudents() {
+            const input = document.getElementById('studentInput').value;
+            if (!input.trim()) return;
+
+            // 支援空格、逗號、換行分割
+            const names = input.split(/[\n,，\s]+/).filter(name => name.trim() !== "");
+            
+            // 隨機分配性別 (模擬資料，實際應用可由使用者標記或進一步擴充)
+            const newStudents = names.map(name => ({
+                name: name,
+                gender: Math.random() > 0.5 ? 'male' : 'female' // 這裡預設隨機，可用括號標註如 "王小明(男)" 來擴充解析
+            }));
+
+            students = [...students, ...newStudents];
+            document.getElementById('studentInput').value = "";
+            updateStudentUI();
+        }
+
+        function clearStudents() {
+            students = [];
+            updateStudentUI();
+        }
+
+        function updateStudentUI() {
+            document.getElementById('studentCount').innerText = students.length;
+            // 重新排座時會使用此名單
+        }
+
+        // 生成座位網格
+        function generateGrid() {
+            const rows = parseInt(document.getElementById('rows').value);
+            const cols = parseInt(document.getElementById('cols').value);
+            const grid = document.getElementById('seatingGrid');
+            
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.innerHTML = "";
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const seatId = `r${r}-c${c}`;
+                    const type = seatConfig[seatId] || 'normal';
+                    
+                    const seatDiv = document.createElement('div');
+                    seatDiv.id = seatId;
+                    seatDiv.className = getSeatClass(type);
+                    seatDiv.onclick = () => openModal(seatId, r, c);
+                    
+                    const label = document.createElement('span');
+                    label.className = "text-[10px] absolute top-1 left-1 opacity-50";
+                    label.innerText = `${r+1}-${c+1}`;
+                    
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = "font-bold text-sm md:text-base text-center break-all px-1";
+                    nameSpan.id = `name-${seatId}`;
+                    nameSpan.innerText = type === 'disabled' ? '❌' : '';
+
+                    const iconSpan = document.createElement('span');
+                    iconSpan.className = "text-[10px] mt-1 opacity-70";
+                    iconSpan.innerText = getTypeText(type);
+
+                    seatDiv.appendChild(label);
+                    seatDiv.appendChild(nameSpan);
+                    seatDiv.appendChild(iconSpan);
+                    grid.appendChild(seatDiv);
+                }
+            }
+        }
+
+        function getSeatClass(type) {
+            let base = "seat relative flex flex-col items-center justify-center border-2 rounded-lg cursor-pointer hover:shadow-inner ";
+            if (type === 'disabled') return base + "bg-red-50 border-red-200 text-red-300";
+            if (type === 'male') return base + "bg-blue-50 border-blue-200 text-blue-700";
+            if (type === 'female') return base + "bg-pink-50 border-pink-200 text-pink-700";
+            return base + "bg-gray-50 border-gray-200 text-gray-700";
+        }
+
+        function getTypeText(type) {
+            if (type === 'male') return '限男';
+            if (type === 'female') return '限女';
+            if (type === 'disabled') return '禁用';
+            return '';
+        }
+
+        // 設定彈窗
+        function openModal(id, r, c) {
+            currentEditingSeat = id;
+            document.getElementById('modalSeatInfo').innerText = `正在設定座位：第 ${r+1} 列，第 ${c+1} 行`;
+            document.getElementById('seatModal').classList.remove('hidden');
+            document.getElementById('seatModal').classList.add('flex');
+        }
+
+        function closeModal() {
+            document.getElementById('seatModal').classList.add('hidden');
+            document.getElementById('seatModal').classList.remove('flex');
+        }
+
+        function setSeatType(type) {
+            if (type === 'normal') {
+                delete seatConfig[currentEditingSeat];
+            } else {
+                seatConfig[currentEditingSeat] = type;
+            }
+            generateGrid();
+            closeModal();
+        }
+
+        // 核心演算法：排座位
+        function shuffleSeats() {
+            if (students.length === 0) {
+                alert("請先匯入學生名單！");
+                return;
+            }
+
+            const rows = parseInt(document.getElementById('rows').value);
+            const cols = parseInt(document.getElementById('cols').value);
+            const isCheckerboard = document.getElementById('checkerboard').checked;
+
+            // 1. 準備學生隊列 (洗牌)
+            let shuffledStudents = [...students].sort(() => Math.random() - 0.5);
+            
+            // 2. 獲取所有有效座位
+            let availableSeats = [];
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const seatId = `r${r}-c${c}`;
+                    const type = seatConfig[seatId] || 'normal';
+                    
+                    // 檢查是否為禁用
+                    if (type === 'disabled') continue;
+                    
+                    // 檢查梅花座條件 (偶數行列相加為偶或奇)
+                    if (isCheckerboard && (r + c) % 2 !== 0) continue;
+
+                    availableSeats.push({ id: seatId, type: type });
+                }
+            }
+
+            if (availableSeats.length < students.length) {
+                alert(`座位不足！目前有效座位數：${availableSeats.length}，學生人數：${students.length}`);
+                return;
+            }
+
+            // 3. 清空當前畫面顯示
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const el = document.getElementById(`name-r${r}-c${c}`);
+                    if (el) el.innerText = (seatConfig[`r${r}-c${c}`] === 'disabled') ? '❌' : '';
+                }
+            }
+
+            // 4. 分配座位 (考慮性別限制)
+            // 先處理有性別限制的座位，再處理一般座位
+            const specialSeats = availableSeats.filter(s => s.type !== 'normal');
+            const normalSeats = availableSeats.filter(s => s.type === 'normal');
+            
+            // 排序座位：限制位優先
+            const sortedSeats = [...specialSeats, ...normalSeats];
+            const finalPlan = new Map(); // seatId -> student
+
+            for (const seat of sortedSeats) {
+                if (shuffledStudents.length === 0) break;
+
+                let studentIndex = -1;
+                if (seat.type === 'male') {
+                    studentIndex = shuffledStudents.findIndex(s => s.gender === 'male');
+                } else if (seat.type === 'female') {
+                    studentIndex = shuffledStudents.findIndex(s => s.gender === 'female');
+                } else {
+                    studentIndex = 0; // 一般位就抓第一個
+                }
+
+                if (studentIndex !== -1) {
+                    const student = shuffledStudents.splice(studentIndex, 1)[0];
+                    finalPlan.set(seat.id, student);
+                }
+            }
+
+            // 5. 更新 UI
+            finalPlan.forEach((student, seatId) => {
+                const el = document.getElementById(`name-${seatId}`);
+                if (el) {
+                    el.innerText = student.name;
+                    // 如果需要顯示性別，可以在這裡加上顏色標註
+                }
+            });
+            
+            if (shuffledStudents.length > 0) {
+                alert(`注意：有 ${shuffledStudents.length} 位學生因為條件限制無法排入座位。`);
+            }
+        }
+
+        // PDF 下載功能
+        function downloadPDF() {
+            const element = document.getElementById('captureArea');
+            const opt = {
+                margin:       10,
+                filename:     '教室座位表.pdf',
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'landscape' }
+            };
+
+            // 暫時隱藏不必要的標記
+            html2pdf().set(opt).from(element).save();
+        }
+    </script>
+</body>
+</html>
